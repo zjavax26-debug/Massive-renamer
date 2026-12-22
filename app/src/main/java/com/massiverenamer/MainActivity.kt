@@ -165,6 +165,21 @@ class MainActivity : Activity() {
             return null
         }
 
+        if (replaceContents) {
+            val searchCharacters = search.codePointCount(0, search.length)
+            val replacementCharacters = replacement.codePointCount(0, replacement.length)
+            val searchBytes = search.toByteArray(Charsets.UTF_8).size
+            val replacementBytes = replacement.toByteArray(Charsets.UTF_8).size
+
+            if (searchCharacters != replacementCharacters || searchBytes != replacementBytes) {
+                if (showErrors) {
+                    replacementText.error =
+                        "El reemplazo debe tener el mismo número de caracteres y bytes UTF-8 que la búsqueda."
+                }
+                return null
+            }
+        }
+
         if (!selectedRoot.isDirectory) {
             if (showErrors) {
                 Toast.makeText(this, "La carpeta seleccionada ya no está disponible.", Toast.LENGTH_LONG).show()
@@ -243,9 +258,9 @@ class MainActivity : Activity() {
         val previousOptions = scannedOptions ?: return
         val currentOptions = collectOptions() ?: return
 
-        if (currentOptions != previousOptions) {
+        if (!sameScanParameters(currentOptions, previousOptions)) {
             applyButton.isEnabled = false
-            Toast.makeText(this, "Los parámetros cambiaron. Vuelve a analizar.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Cambió la búsqueda o el alcance. Vuelve a analizar.", Toast.LENGTH_LONG).show()
             return
         }
 
@@ -262,9 +277,19 @@ class MainActivity : Activity() {
             )
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Aplicar") { _, _ ->
-                applyChanges(result, previousOptions)
+                applyChanges(result, currentOptions)
             }
             .show()
+    }
+
+    private fun sameScanParameters(current: ScanOptions, scanned: ScanOptions): Boolean {
+        // El texto de reemplazo no cambia las coincidencias ya encontradas.
+        return current.root == scanned.root &&
+            current.search == scanned.search &&
+            current.renameFiles == scanned.renameFiles &&
+            current.renameFolders == scanned.renameFolders &&
+            current.replaceContents == scanned.replaceContents &&
+            current.ignoreBinaries == scanned.ignoreBinaries
     }
 
     private fun applyChanges(result: ScanResult, options: ScanOptions) {
