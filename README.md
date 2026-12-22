@@ -34,4 +34,6 @@ No hay deshacer automatico en esta version. Conviene revisar el analisis y conse
 
 ## Compilacion
 
+El workflow compila la version actual de la rama `main`.
+
 Se puede compilar desde Android Studio o mediante el workflow Android Debug APK en GitHub Actions. El artefacto se publica como APK debug.
