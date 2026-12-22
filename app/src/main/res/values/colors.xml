@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="blue_primary">#2457C5</color>
+    <color name="blue_dark">#173B8A</color>
+    <color name="screen_background">#F3F5F9</color>
+    <color name="panel_background">#FFFFFF</color>
+    <color name="text_primary">#172033</color>
+    <color name="text_secondary">#667085</color>
+    <color name="divider">#E1E6EF</color>
+</resources>
