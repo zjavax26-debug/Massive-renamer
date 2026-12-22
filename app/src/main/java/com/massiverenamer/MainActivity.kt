@@ -221,7 +221,7 @@ class MainActivity : Activity() {
         summary.append("\nNombres de carpetas: ").append(result.folderRenames.size)
         summary.append("\nArchivos con contenido coincidente: ").append(result.contentActions.size)
         summary.append("\nCoincidencias dentro del contenido: ").append(result.totalContentMatches)
-        summary.append("\nArchivos binarios o no compatibles omitidos: ").append(result.skippedBinary)
+        summary.append("\nArchivos omitidos por extensión: ").append(result.skippedBinary)
 
         if (result.errors.isNotEmpty()) {
             summary.append("\nAvisos de lectura: ").append(result.errors.size)
