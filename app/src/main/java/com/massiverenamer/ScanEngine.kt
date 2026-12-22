@@ -442,8 +442,12 @@ object ScanEngine {
                         cursor = found + search.size
                     }
 
-                    carry = combined.copyOfRange(safeLimit, combined.size)
-                    baseOffset += safeLimit.toLong()
+                    // No conservamos bytes que ya forman parte de una
+                    // coincidencia reemplazada: así las coincidencias solapadas
+                    // no se procesan dos veces entre bloques.
+                    val consumed = maxOf(safeLimit, cursor).coerceAtMost(combined.size)
+                    carry = combined.copyOfRange(consumed, combined.size)
+                    baseOffset += consumed.toLong()
 
                     // Las escrituras aleatorias mueven el puntero; volvemos
                     // al punto donde terminó la lectura secuencial.
