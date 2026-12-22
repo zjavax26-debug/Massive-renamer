@@ -1,13 +1,9 @@
 package com.massiverenamer
 
-import java.io.BufferedReader
-import java.io.BufferedWriter
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.io.InputStreamReader
-import java.io.OutputStreamWriter
-import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -53,24 +49,21 @@ data class ApplyResult(
 )
 
 object ScanEngine {
-    private val binaryExtensions = setOf(
-        "exe", "dll", "so", "elf", "bin", "class", "dex", "odex", "vdex",
-        "o", "a", "lib", "sys", "msi", "apk", "aab", "ap_", "jar", "war",
-        "zip", "7z", "rar", "gz", "bz2", "xz", "tar", "tgz", "zst",
-        "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "tif", "tiff",
-        "heic", "avif", "psd", "ai", "mp3", "wav", "ogg", "flac", "m4a",
-        "aac", "opus", "mp4", "mkv", "mov", "webm", "avi", "3gp",
-        "ttf", "otf", "woff", "woff2", "pdf", "db", "sqlite", "sqlite3",
-        "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pak", "wad"
+    // Esta es la lista completa de exclusiones. No se descartan otros formatos
+    // por su contenido, firma binaria o validez UTF-8.
+    private val ignoredExtensions = setOf(
+        "exe", "bin", "so",
+        "png", "jpg", "bmp", "webp"
     )
 
-    private data class ChunkResult(
-        val output: String,
-        val carry: String,
+    private data class ByteChunkResult(
+        val output: ByteArray,
+        val carry: ByteArray,
         val matches: Int
     )
 
     fun scan(options: ScanOptions, onProgress: (Int) -> Unit = {}): ScanResult {
+        val searchBytes = options.search.toByteArray(StandardCharsets.UTF_8)
         val fileRenames = mutableListOf<RenameAction>()
         val folderRenames = mutableListOf<RenameAction>()
         val contentActions = mutableListOf<ContentAction>()
@@ -80,7 +73,7 @@ object ScanEngine {
 
         var filesSeen = 0
         var foldersSeen = 0
-        var skippedBinary = 0
+        var skippedByExtension = 0
         var totalMatches = 0
 
         while (pending.isNotEmpty()) {
@@ -122,12 +115,12 @@ object ScanEngine {
 
                     if (options.replaceContents) {
                         val extension = child.extension.lowercase(Locale.ROOT)
-                        if (options.ignoreBinaries && binaryExtensions.contains(extension)) {
-                            skippedBinary += 1
+                        if (options.ignoreBinaries && ignoredExtensions.contains(extension)) {
+                            skippedByExtension += 1
                         } else {
-                            val count = countMatches(child, options.search)
+                            val count = countMatches(child, searchBytes)
                             if (count == null) {
-                                skippedBinary += 1
+                                addError(errors, "No se pudo leer: " + child.absolutePath)
                             } else if (count > 0) {
                                 contentActions.add(
                                     ContentAction(
@@ -157,7 +150,7 @@ object ScanEngine {
             folderRenames = folderRenames,
             contentActions = contentActions,
             totalContentMatches = totalMatches,
-            skippedBinary = skippedBinary,
+            skippedBinary = skippedByExtension,
             errors = errors
         )
     }
@@ -168,13 +161,14 @@ object ScanEngine {
         replacement: String,
         onProgress: (Int) -> Unit = {}
     ): ApplyResult {
+        val searchBytes = search.toByteArray(StandardCharsets.UTF_8)
+        val replacementBytes = replacement.toByteArray(StandardCharsets.UTF_8)
         var contentChanged = 0
         var filesRenamed = 0
         var foldersRenamed = 0
         var skipped = 0
         val errors = mutableListOf<String>()
         var completed = 0
-        val total = result.contentActions.size + result.fileRenames.size + result.folderRenames.size
 
         for (action in result.contentActions) {
             val file = action.file
@@ -184,11 +178,11 @@ object ScanEngine {
             ) {
                 skipped += 1
                 addError(errors, "Se omitió porque cambió desde el análisis: " + file.absolutePath)
-            } else if (replaceFileContent(file, search, replacement)) {
+            } else if (replaceFileContent(file, searchBytes, replacementBytes)) {
                 contentChanged += 1
             } else {
                 skipped += 1
-                addError(errors, "No se pudo modificar como texto UTF-8: " + file.absolutePath)
+                addError(errors, "No se pudo reemplazar el contenido: " + file.absolutePath)
             }
             completed += 1
             onProgress(completed)
@@ -279,63 +273,25 @@ object ScanEngine {
         }
     }
 
-    private fun isLikelyBinary(file: File): Boolean {
-        val sample = ByteArray(8192)
-        val count = try {
-            FileInputStream(file).use { it.read(sample) }
-        } catch (_: Exception) {
-            return true
-        }
-
-        if (count <= 0) {
-            return false
-        }
-
-        var suspicious = 0
-        for (index in 0 until count) {
-            val value = sample[index].toInt() and 0xFF
-            if (value == 0) {
-                return true
-            }
-            if (value < 0x09 || value in 0x0E..0x1F) {
-                suspicious += 1
-            }
-        }
-        return suspicious.toFloat() / count.toFloat() > 0.02f
-    }
-
-    private fun newUtf8Decoder() = StandardCharsets.UTF_8.newDecoder()
-        .onMalformedInput(CodingErrorAction.REPORT)
-        .onUnmappableCharacter(CodingErrorAction.REPORT)
-
-    private fun countMatches(file: File, search: String): Int? {
-        if (isLikelyBinary(file)) {
-            return null
-        }
-
+    private fun countMatches(file: File, pattern: ByteArray): Int? {
         return try {
-            val reader = BufferedReader(
-                InputStreamReader(FileInputStream(file), newUtf8Decoder())
-            )
-            reader.use {
-                val buffer = CharArray(8192)
-                var carry = ""
+            FileInputStream(file).use { input ->
+                val buffer = ByteArray(64 * 1024)
+                var carry = ByteArray(0)
                 var count = 0
 
                 while (true) {
-                    val read = it.read(buffer)
-                    if (read < 0) {
-                        break
-                    }
+                    val read = input.read(buffer)
+                    if (read < 0) break
 
-                    val combined = carry + String(buffer, 0, read)
-                    val safeLimit = (combined.length - search.length + 1).coerceAtLeast(0)
-                    val processed = transformChunk(combined, safeLimit, search, null)
+                    val combined = joinBytes(carry, buffer, read)
+                    val safeLimit = (combined.size - pattern.size + 1).coerceAtLeast(0)
+                    val processed = transformBytes(combined, safeLimit, pattern, null)
                     count += processed.matches
                     carry = processed.carry
                 }
 
-                val finalChunk = transformChunk(carry, carry.length, search, null)
+                val finalChunk = transformBytes(carry, carry.size, pattern, null)
                 count += finalChunk.matches
                 count
             }
@@ -344,77 +300,107 @@ object ScanEngine {
         }
     }
 
-    private fun transformChunk(
-        data: String,
+    private fun transformBytes(
+        data: ByteArray,
         safeLimit: Int,
-        search: String,
-        replacement: String?
-    ): ChunkResult {
-        val output = StringBuilder()
+        pattern: ByteArray,
+        replacement: ByteArray?
+    ): ByteChunkResult {
+        val output = ByteArrayOutputStream()
         var cursor = 0
         var matches = 0
-        var found = data.indexOf(search, cursor)
+        var found = indexOfBytes(data, pattern, cursor)
 
         while (found >= 0 && found < safeLimit) {
             if (replacement != null) {
-                output.append(data, cursor, found)
-                output.append(replacement)
+                writeRange(output, data, cursor, found)
+                output.write(replacement)
             }
-            cursor = found + search.length
+            cursor = found + pattern.size
             matches += 1
-            found = data.indexOf(search, cursor)
+            found = indexOfBytes(data, pattern, cursor)
         }
 
-        val consumed = maxOf(safeLimit, cursor)
-        if (replacement != null && cursor < consumed) {
-            output.append(data, cursor, consumed)
+        val consumed = maxOf(safeLimit, cursor).coerceAtMost(data.size)
+        if (replacement != null) {
+            writeRange(output, data, cursor, consumed)
         }
 
-        return ChunkResult(
-            output = output.toString(),
-            carry = data.substring(consumed),
+        return ByteChunkResult(
+            output = output.toByteArray(),
+            carry = data.copyOfRange(consumed, data.size),
             matches = matches
         )
     }
 
-    private fun replaceFileContent(file: File, search: String, replacement: String): Boolean {
-        if (isLikelyBinary(file)) {
-            return false
+    private fun indexOfBytes(data: ByteArray, pattern: ByteArray, start: Int): Int {
+        if (pattern.isEmpty() || start < 0 || start + pattern.size > data.size) {
+            return -1
         }
 
+        val lastStart = data.size - pattern.size
+        var candidate = start
+        while (candidate <= lastStart) {
+            var matched = true
+            for (offset in pattern.indices) {
+                if (data[candidate + offset] != pattern[offset]) {
+                    matched = false
+                    break
+                }
+            }
+            if (matched) return candidate
+            candidate += 1
+        }
+        return -1
+    }
+
+    private fun writeRange(
+        output: ByteArrayOutputStream,
+        data: ByteArray,
+        start: Int,
+        end: Int
+    ) {
+        if (end > start) {
+            output.write(data, start, end - start)
+        }
+    }
+
+    private fun joinBytes(carry: ByteArray, buffer: ByteArray, length: Int): ByteArray {
+        val combined = ByteArray(carry.size + length)
+        System.arraycopy(carry, 0, combined, 0, carry.size)
+        System.arraycopy(buffer, 0, combined, carry.size, length)
+        return combined
+    }
+
+    private fun replaceFileContent(
+        file: File,
+        search: ByteArray,
+        replacement: ByteArray
+    ): Boolean {
         val parent = file.parentFile ?: return false
         val originalModified = file.lastModified()
         val temporary = File(parent, ".massive-renamer-" + System.nanoTime() + ".tmp")
         var matchCount = 0
 
         try {
-            val reader = BufferedReader(
-                InputStreamReader(FileInputStream(file), newUtf8Decoder())
-            )
-            val writer = BufferedWriter(
-                OutputStreamWriter(FileOutputStream(temporary), StandardCharsets.UTF_8)
-            )
-
-            reader.use { input ->
-                writer.use { output ->
-                    val buffer = CharArray(8192)
-                    var carry = ""
+            FileInputStream(file).use { input ->
+                FileOutputStream(temporary).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var carry = ByteArray(0)
 
                     while (true) {
                         val read = input.read(buffer)
-                        if (read < 0) {
-                            break
-                        }
+                        if (read < 0) break
 
-                        val combined = carry + String(buffer, 0, read)
-                        val safeLimit = (combined.length - search.length + 1).coerceAtLeast(0)
-                        val processed = transformChunk(combined, safeLimit, search, replacement)
+                        val combined = joinBytes(carry, buffer, read)
+                        val safeLimit = (combined.size - search.size + 1).coerceAtLeast(0)
+                        val processed = transformBytes(combined, safeLimit, search, replacement)
                         output.write(processed.output)
                         matchCount += processed.matches
                         carry = processed.carry
                     }
 
-                    val finalChunk = transformChunk(carry, carry.length, search, replacement)
+                    val finalChunk = transformBytes(carry, carry.size, search, replacement)
                     output.write(finalChunk.output)
                     matchCount += finalChunk.matches
                     output.flush()
@@ -425,6 +411,10 @@ object ScanEngine {
                 temporary.delete()
                 return false
             }
+
+            temporary.setReadable(file.canRead(), false)
+            temporary.setWritable(file.canWrite(), false)
+            temporary.setExecutable(file.canExecute(), false)
 
             try {
                 Files.move(
