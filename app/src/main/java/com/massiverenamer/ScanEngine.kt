@@ -3,11 +3,10 @@ package com.massiverenamer
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.util.ArrayDeque
+import java.io.RandomAccessFile
 import java.util.Locale
 
 data class ScanOptions(
@@ -178,7 +177,15 @@ object ScanEngine {
             ) {
                 skipped += 1
                 addError(errors, "Se omitió porque cambió desde el análisis: " + file.absolutePath)
-            } else if (replaceFileContent(file, searchBytes, replacementBytes)) {
+            } else if (replaceFileContent(
+                    file = file,
+                    search = searchBytes,
+                    replacement = replacementBytes,
+                    expectedMatches = action.matches,
+                    expectedLength = action.originalLength,
+                    expectedModified = action.originalModified
+                )
+            ) {
                 contentChanged += 1
             } else {
                 skipped += 1
@@ -372,70 +379,81 @@ object ScanEngine {
         return combined
     }
 
+    /**
+     * Reemplaza directamente en el archivo, en las mismas posiciones.
+     * No crea archivos temporales ni cambia el tamaño del archivo.
+     */
     private fun replaceFileContent(
         file: File,
         search: ByteArray,
-        replacement: ByteArray
+        replacement: ByteArray,
+        expectedMatches: Int,
+        expectedLength: Long,
+        expectedModified: Long
     ): Boolean {
-        val parent = file.parentFile ?: return false
-        val originalModified = file.lastModified()
-        val temporary = File(parent, ".massive-renamer-" + System.nanoTime() + ".tmp")
-        var matchCount = 0
+        if (search.isEmpty() || search.size != replacement.size) {
+            return false
+        }
 
-        try {
-            FileInputStream(file).use { input ->
-                FileOutputStream(temporary).use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    var carry = ByteArray(0)
+        if (!file.isFile ||
+            file.length() != expectedLength ||
+            file.lastModified() != expectedModified
+        ) {
+            return false
+        }
+
+        // Revalida el recuento antes de escribir, por si el archivo cambió
+        // después de generar la vista previa.
+        val currentMatches = countMatches(file, search) ?: return false
+        if (currentMatches != expectedMatches || currentMatches == 0) {
+            return false
+        }
+
+        return try {
+            RandomAccessFile(file, "rw").use { randomFile ->
+                if (randomFile.length() != expectedLength ||
+                    file.lastModified() != expectedModified
+                ) {
+                    return false
+                }
+
+                val buffer = ByteArray(64 * 1024)
+                var carry = ByteArray(0)
+                var baseOffset = 0L
+                var replaced = 0
+
+                while (true) {
+                    val read = randomFile.read(buffer)
+                    if (read < 0) break
+
+                    val readEnd = randomFile.filePointer
+                    val combined = joinBytes(carry, buffer, read)
+                    val safeLimit = (combined.size - search.size + 1).coerceAtLeast(0)
+                    var cursor = 0
 
                     while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
+                        val found = indexOfBytes(combined, search, cursor)
+                        if (found < 0 || found >= safeLimit) break
 
-                        val combined = joinBytes(carry, buffer, read)
-                        val safeLimit = (combined.size - search.size + 1).coerceAtLeast(0)
-                        val processed = transformBytes(combined, safeLimit, search, replacement)
-                        output.write(processed.output)
-                        matchCount += processed.matches
-                        carry = processed.carry
+                        val fileOffset = baseOffset + found.toLong()
+                        randomFile.seek(fileOffset)
+                        randomFile.write(replacement)
+                        replaced += 1
+                        cursor = found + search.size
                     }
 
-                    val finalChunk = transformBytes(carry, carry.size, search, replacement)
-                    output.write(finalChunk.output)
-                    matchCount += finalChunk.matches
-                    output.flush()
+                    carry = combined.copyOfRange(safeLimit, combined.size)
+                    baseOffset += safeLimit.toLong()
+
+                    // Las escrituras aleatorias mueven el puntero; volvemos
+                    // al punto donde terminó la lectura secuencial.
+                    randomFile.seek(readEnd)
                 }
+
+                replaced == expectedMatches && randomFile.length() == expectedLength
             }
-
-            if (matchCount == 0) {
-                temporary.delete()
-                return false
-            }
-
-            temporary.setReadable(file.canRead(), false)
-            temporary.setWritable(file.canWrite(), false)
-            temporary.setExecutable(file.canExecute(), false)
-
-            try {
-                Files.move(
-                    temporary.toPath(),
-                    file.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE
-                )
-            } catch (_: Exception) {
-                Files.move(
-                    temporary.toPath(),
-                    file.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING
-                )
-            }
-
-            file.setLastModified(originalModified)
-            return true
         } catch (_: Exception) {
-            temporary.delete()
-            return false
+            false
         }
     }
 }
