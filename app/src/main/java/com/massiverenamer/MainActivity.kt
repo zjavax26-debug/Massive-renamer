@@ -272,7 +272,7 @@ class MainActivity : Activity() {
             .setTitle("Confirmar reemplazos")
             .setMessage(
                 "Se aplicarán " + planned + " operaciones sobre la carpeta seleccionada. " +
-                    "Los archivos modificados se reemplazarán mediante archivos temporales. " +
+                    "El contenido se editará directamente en las mismas posiciones, sin cambiar el tamaño de los archivos. No se crearán temporales. " +
                     "Comprueba que la carpeta sea la correcta."
             )
             .setNegativeButton("Cancelar", null)
