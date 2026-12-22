@@ -2,24 +2,35 @@
 
 Aplicacion Android ligera para buscar y reemplazar texto en nombres de archivos, nombres de carpetas y contenido de archivos dentro de un directorio.
 
-## Funciones de la primera version
+## Funciones
 
 - Acceso amplio al almacenamiento compartido mediante el permiso especial de Android para administrar todos los archivos.
-- Explorador integrado para elegir la carpeta raíz y analizar sus subcarpetas.
-- Reemplazo literal y sensible a mayusculas/minusculas.
+- Explorador integrado para elegir una carpeta raíz y analizar sus subcarpetas.
+- Reemplazo literal, sensible a mayusculas/minusculas.
 - Opciones independientes para renombrar archivos, renombrar carpetas y reemplazar contenido.
-- Analisis previo para revisar las operaciones antes de aplicarlas.
-- Deteccion de binarios por extension, bytes de control y validez UTF-8.
-- Reemplazo de contenido por bloques y escritura temporal para evitar dejar archivos parcialmente escritos.
+- Analisis previo y confirmacion antes de aplicar cambios.
+- Busqueda y reemplazo del contenido directamente sobre bytes, por bloques, sin exigir que el archivo completo sea UTF-8 valido.
+- Escritura temporal para reducir el riesgo de dejar archivos parcialmente escritos.
 - APK debug generado por GitHub Actions.
+
+## Opcion "Ignorar binarios"
+
+Cuando esta activada, solo se omiten estas extensiones (sin distinguir mayusculas/minusculas):
+
+- `.exe`, `.bin`, `.so`
+- `.png`, `.jpg`, `.bmp`, `.webp`
+
+No se excluye automaticamente ninguna otra extension ni se descarta un archivo por contener bytes no textuales. Por tanto, archivos como `.kotlin_builtins`, `.dat`, `.class`, `.zip` o cualquier otro formato se analizan igualmente si la opcion de reemplazar contenido esta activada.
+
+La busqueda convierte el texto introducido a bytes UTF-8 y busca esa secuencia exacta. Esto encuentra texto ASCII y UTF-8 incrustado en archivos binarios, pero no cadenas almacenadas en UTF-16 u otras codificaciones.
+
+**Precaucion:** un archivo binario puede contener longitudes, offsets, tablas o indices. Reemplazar una cadena por otra de distinta longitud puede invalidar su estructura. La app realiza el reemplazo literal de bytes, no interpreta ni repara el formato. Conserva una copia de seguridad antes de aplicar cambios sobre archivos binarios.
 
 ## Seguridad y limitaciones
 
-El permiso de administrar todos los archivos no permite acceder a todos los datos privados de otras aplicaciones. Android sigue restringiendo determinadas ubicaciones, como Android/data y Android/obb. La app omite esas carpetas al recorrer el almacenamiento y no sigue enlaces simbolicos.
+Android restringe determinadas ubicaciones, como `Android/data` y `Android/obb`. La app omite esas carpetas al recorrer el almacenamiento y no sigue enlaces simbolicos.
 
-La primera version omite por defecto ejecutables, bibliotecas, archivos comprimidos, imagenes, audio, video, fuentes, bases de datos y documentos contenedores. La lista esta definida en el motor de analisis; todavia no se edita desde la interfaz.
-
-Para modificar contenido, el archivo debe ser texto UTF-8 valido. No se modifica un archivo que parezca binario o que no pueda decodificarse como UTF-8. Los nombres pueden reemplazarse aunque el archivo sea binario. No hay deshacer automatico en esta version, por lo que conviene revisar la vista previa y conservar una copia de los archivos importantes antes de aplicar operaciones masivas.
+No hay deshacer automatico en esta version. Conviene revisar el analisis y conservar copias de los archivos importantes antes de aplicar operaciones masivas.
 
 ## Compilacion
 
