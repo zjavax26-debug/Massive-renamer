@@ -196,7 +196,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="La búsqueda es literal y distingue mayúsculas de minúsculas. El análisis es recursivo."
+                android:text="Búsqueda literal en bytes UTF-8. Los archivos binarios estructurados pueden dañarse si cambia la longitud de los datos."
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
