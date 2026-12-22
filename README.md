@@ -10,7 +10,7 @@ Aplicacion Android ligera para buscar y reemplazar texto en nombres de archivos,
 - Opciones independientes para renombrar archivos, renombrar carpetas y reemplazar contenido.
 - Analisis previo y confirmacion antes de aplicar cambios.
 - Busqueda y reemplazo del contenido directamente sobre bytes, por bloques, sin exigir que el archivo completo sea UTF-8 valido.
-- Escritura temporal para reducir el riesgo de dejar archivos parcialmente escritos.
+- Reemplazo directo en las posiciones originales, sin archivos temporales y sin cambiar el tamaño del archivo.
 - APK debug generado por GitHub Actions.
 
 ## Opcion "Ignorar binarios"
@@ -25,6 +25,18 @@ No se excluye automaticamente ninguna otra extension ni se descarta un archivo p
 La busqueda convierte el texto introducido a bytes UTF-8 y busca esa secuencia exacta. Esto encuentra texto ASCII y UTF-8 incrustado en archivos binarios, pero no cadenas almacenadas en UTF-16 u otras codificaciones.
 
 **Precaucion:** un archivo binario puede contener longitudes, offsets, tablas o indices. Reemplazar una cadena por otra de distinta longitud puede invalidar su estructura. La app realiza el reemplazo literal de bytes, no interpreta ni repara el formato. Conserva una copia de seguridad antes de aplicar cambios sobre archivos binarios.
+
+## Reemplazo de contenido de longitud fija
+
+Cuando se activa el reemplazo dentro del contenido, el texto buscado y el texto nuevo deben tener:
+- El mismo numero de caracteres Unicode.
+- La misma cantidad de bytes al codificarse como UTF-8.
+
+Por ejemplo, `lasi` puede reemplazarse por `casa`, pero no por `casona`. Esta regla conserva las posiciones y el tamaño del archivo. Los cambios se escriben directamente en el archivo mediante acceso aleatorio, sin crear un archivo temporal.
+
+Cambiar solamente el campo "Reemplazar por" no requiere repetir el analisis, siempre que la busqueda, carpeta y opciones de alcance permanezcan iguales. Si se modifica cualquiera de esos parametros, hay que analizar de nuevo.
+
+La escritura directa no ofrece deshacer automatico. Conserva una copia de seguridad de los archivos importantes antes de aplicar cambios.
 
 ## Seguridad y limitaciones
 
