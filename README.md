@@ -6,7 +6,7 @@ Aplicacion Android ligera para buscar y reemplazar texto en nombres de archivos,
 
 - Acceso amplio al almacenamiento compartido mediante el permiso especial de Android para administrar todos los archivos.
 - Explorador integrado para elegir una carpeta raíz y analizar sus subcarpetas.
-- Reemplazo literal, sensible a mayusculas/minusculas.
+- Busqueda sin distinguir mayusculas/minusculas en ASCII, tanto en contenido como en nombres.
 - Opciones independientes para renombrar archivos, renombrar carpetas y reemplazar contenido.
 - Analisis previo y confirmacion antes de aplicar cambios.
 - Busqueda y reemplazo del contenido directamente sobre bytes, por bloques, sin exigir que el archivo completo sea UTF-8 valido.
@@ -22,7 +22,7 @@ Cuando esta activada, solo se omiten estas extensiones (sin distinguir mayuscula
 
 No se excluye automaticamente ninguna otra extension ni se descarta un archivo por contener bytes no textuales. Por tanto, archivos como `.kotlin_builtins`, `.dat`, `.class`, `.zip` o cualquier otro formato se analizan igualmente si la opcion de reemplazar contenido esta activada.
 
-La busqueda convierte el texto introducido a bytes UTF-8 y busca esa secuencia exacta. Esto encuentra texto ASCII y UTF-8 incrustado en archivos binarios, pero no cadenas almacenadas en UTF-16 u otras codificaciones.
+La busqueda convierte el texto introducido a bytes UTF-8 y compara sin distinguir mayusculas/minusculas las letras ASCII A-Z. Los bytes no ASCII se comparan exactamente. Esto encuentra texto ASCII y UTF-8 incrustado en archivos binarios, pero no cadenas almacenadas en UTF-16 u otras codificaciones.
 
 **Precaucion:** un archivo binario puede contener longitudes, offsets, tablas o indices. Reemplazar una cadena por otra de distinta longitud puede invalidar su estructura. La app realiza el reemplazo literal de bytes, no interpreta ni repara el formato. Conserva una copia de seguridad antes de aplicar cambios sobre archivos binarios.
 
