@@ -95,8 +95,8 @@ object ScanEngine {
                 }
 
                 if (child.isDirectory) {
-                    if (options.renameFolders && child.name.contains(options.search)) {
-                        val newName = child.name.replace(options.search, options.replacement)
+                    if (options.renameFolders && child.name.contains(options.search, ignoreCase = true)) {
+                        val newName = child.name.replace(options.search, options.replacement, ignoreCase = true)
                         if (isValidName(newName) && newName != child.name) {
                             folderRenames.add(RenameAction(child, newName))
                         }
@@ -105,8 +105,8 @@ object ScanEngine {
                 } else if (child.isFile) {
                     filesSeen += 1
 
-                    if (options.renameFiles && child.name.contains(options.search)) {
-                        val newName = child.name.replace(options.search, options.replacement)
+                    if (options.renameFiles && child.name.contains(options.search, ignoreCase = true)) {
+                        val newName = child.name.replace(options.search, options.replacement, ignoreCase = true)
                         if (isValidName(newName) && newName != child.name) {
                             fileRenames.add(RenameAction(child, newName))
                         }
@@ -350,7 +350,7 @@ object ScanEngine {
         while (candidate <= lastStart) {
             var matched = true
             for (offset in pattern.indices) {
-                if (data[candidate + offset] != pattern[offset]) {
+                if (foldAscii(data[candidate + offset]) != foldAscii(pattern[offset])) {
                     matched = false
                     break
                 }
@@ -359,6 +359,13 @@ object ScanEngine {
             candidate += 1
         }
         return -1
+    }
+
+    // Ignora mayusculas/minusculas en el alfabeto ASCII.
+    // Los bytes UTF-8 no ASCII se comparan exactamente.
+    private fun foldAscii(value: Byte): Int {
+        val unsigned = value.toInt() and 0xFF
+        return if (unsigned in 65..90) unsigned + 32 else unsigned
     }
 
     private fun writeRange(
