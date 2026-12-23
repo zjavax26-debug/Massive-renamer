@@ -196,7 +196,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Para reemplazar contenido, el texto nuevo debe tener igual número de caracteres y bytes UTF-8. Se edita directamente, sin archivos temporales."
+                android:text="La búsqueda no distingue mayúsculas/minúsculas para letras A-Z. El reemplazo debe conservar caracteres y bytes UTF-8; se edita directamente."
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
