@@ -29,4 +29,15 @@
         android:layout_marginTop="5dp"
         android:textColor="@color/blue_dark"
         android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/matchPreviewText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/input_bg"
+        android:padding="10dp"
+        android:textColor="@color/text_primary"
+        android:textSize="12sp"
+        android:visibility="gone" />
 </LinearLayout>
