@@ -12,6 +12,8 @@ Aplicacion Android ligera para buscar y reemplazar texto en nombres de archivos,
 - Busqueda y reemplazo del contenido directamente sobre bytes, por bloques, sin exigir que el archivo completo sea UTF-8 valido.
 - Reemplazo directo en las posiciones originales, sin archivos temporales y sin cambiar el tamaño del archivo.
 - APK debug generado por GitHub Actions.
+- Lista de resultados con archivos y carpetas, ruta completa y cantidad de coincidencias en nombre y contenido.
+- Filtro rapido de resultados por nombre o ruta, que funciona sin repetir el analisis.
 
 ## Opcion "Ignorar binarios"
 
