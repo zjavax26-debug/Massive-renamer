@@ -145,7 +145,7 @@
                 android:layout_height="50dp"
                 android:layout_marginTop="6dp"
                 android:background="@drawable/input_bg"
-                android:hint="Texto nuevo (puede quedar vacío)"
+                android:hint="Texto nuevo (opcional al analizar)"
                 android:inputType="textNoSuggestions"
                 android:paddingHorizontal="12dp"
                 android:singleLine="true"
@@ -196,7 +196,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="La búsqueda no distingue mayúsculas/minúsculas para letras A-Z. El reemplazo debe conservar caracteres y bytes UTF-8; se edita directamente."
+                android:text="Puedes analizar sin escribir el reemplazo. Al aplicar contenido, el texto nuevo debe conservar caracteres y bytes UTF-8; se edita directamente."
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
