@@ -14,6 +14,8 @@ Aplicacion Android ligera para buscar y reemplazar texto en nombres de archivos,
 - APK debug generado por GitHub Actions.
 - Lista de resultados con archivos y carpetas, ruta completa y cantidad de coincidencias en nombre y contenido.
 - Filtro rapido de resultados por nombre o ruta, que funciona sin repetir el analisis.
+- Al tocar un resultado se despliegan fragmentos de contexto con la coincidencia dentro del nombre o contenido (hasta 5 fragmentos por archivo).
+- El analisis se puede ejecutar con el campo de reemplazo vacio; el texto final se valida al aplicar.
 
 ## Opcion "Ignorar binarios"
 
@@ -36,7 +38,7 @@ Cuando se activa el reemplazo dentro del contenido, el texto buscado y el texto 
 
 Por ejemplo, `lasi` puede reemplazarse por `casa`, pero no por `casona`. Esta regla conserva las posiciones y el tamaño del archivo. Los cambios se escriben directamente en el archivo mediante acceso aleatorio, sin crear un archivo temporal.
 
-Cambiar solamente el campo "Reemplazar por" no requiere repetir el analisis, siempre que la busqueda, carpeta y opciones de alcance permanezcan iguales. Si se modifica cualquiera de esos parametros, hay que analizar de nuevo.
+El analisis se puede ejecutar con el campo "Reemplazar por" vacio. Si hay coincidencias dentro del contenido, el texto final debe cumplir la regla de longitud antes de aplicar. Cambiar solamente el campo "Reemplazar por" no requiere repetir el analisis, siempre que la busqueda, carpeta y opciones de alcance permanezcan iguales. Los nombres finales de archivos y carpetas tambien se calculan al aplicar, usando el texto de reemplazo actual. Si se modifica cualquiera de esos parametros, hay que analizar de nuevo.
 
 La escritura directa no ofrece deshacer automatico. Conserva una copia de seguridad de los archivos importantes antes de aplicar cambios.
 
