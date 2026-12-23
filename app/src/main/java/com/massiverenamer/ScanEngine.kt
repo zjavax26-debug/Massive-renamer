@@ -458,7 +458,7 @@ object ScanEngine {
                         random.readFully(bytes)
                         val decoded = String(bytes, StandardCharsets.UTF_8)
                         val safeText = decoded.map { character ->
-                            if (character == '\\n' || character == '\\r' || character == '\\t') {
+                            if (character == '\n' || character == '\r' || character == '\t') {
                                 ' '
                             } else if (character.isISOControl()) {
                                 '·'
