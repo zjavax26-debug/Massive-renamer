@@ -25,7 +25,9 @@ data class MatchEntry(
     val file: File,
     val isDirectory: Boolean,
     val nameMatches: Int,
-    val contentMatches: Int
+    val contentMatches: Int,
+    val nameSnippets: List<String> = emptyList(),
+    val contentSnippets: List<String> = emptyList()
 ) {
     val totalMatches: Int
         get() = nameMatches + contentMatches
@@ -72,6 +74,14 @@ object ScanEngine {
         val matches: Int
     )
 
+    private data class ContentSearchResult(
+        val count: Int,
+        val snippets: List<String>
+    )
+
+    private const val MAX_CONTENT_SNIPPETS = 5
+    private const val CONTENT_CONTEXT_BYTES = 48
+
     fun scan(options: ScanOptions, onProgress: (Int) -> Unit = {}): ScanResult {
         val searchBytes = options.search.toByteArray(StandardCharsets.UTF_8)
         val fileRenames = mutableListOf<RenameAction>()
@@ -107,6 +117,11 @@ object ScanEngine {
                 }
 
                 if (child.isDirectory) {
+                    val nameSnippets = if (options.renameFolders) {
+                        findStringSnippets(child.name, options.search, maxSnippets = 3)
+                    } else {
+                        emptyList()
+                    }
                     val nameMatches = if (options.renameFolders) {
                         countStringMatches(child.name, options.search)
                     } else {
@@ -126,13 +141,19 @@ object ScanEngine {
                             file = child,
                             isDirectory = true,
                             nameMatches = nameMatches,
-                            contentMatches = 0
+                            contentMatches = 0,
+                            nameSnippets = nameSnippets
                         )
                     }
                     pending.add(child)
                 } else if (child.isFile) {
                     filesSeen += 1
 
+                    val nameSnippets = if (options.renameFiles) {
+                        findStringSnippets(child.name, options.search, maxSnippets = 3)
+                    } else {
+                        emptyList()
+                    }
                     val nameMatches = if (options.renameFiles) {
                         countStringMatches(child.name, options.search)
                     } else {
@@ -151,25 +172,27 @@ object ScanEngine {
                     }
 
                     var contentMatches = 0
+                    var contentSnippets = emptyList<String>()
                     if (options.replaceContents) {
                         val extension = child.extension.lowercase(Locale.ROOT)
                         if (options.ignoreBinaries && ignoredExtensions.contains(extension)) {
                             skippedByExtension += 1
                         } else {
-                            val count = countMatches(child, searchBytes)
-                            if (count == null) {
+                            val found = findMatches(child, searchBytes)
+                            if (found == null) {
                                 addError(errors, "No se pudo leer: " + child.absolutePath)
-                            } else if (count > 0) {
-                                contentMatches = count
+                            } else if (found.count > 0) {
+                                contentMatches = found.count
+                                contentSnippets = found.snippets
                                 contentActions.add(
                                     ContentAction(
                                         file = child,
-                                        matches = count,
+                                        matches = found.count,
                                         originalLength = child.length(),
                                         originalModified = child.lastModified()
                                     )
                                 )
-                                totalMatches += count
+                                totalMatches += found.count
                             }
                         }
                     }
@@ -179,7 +202,9 @@ object ScanEngine {
                             file = child,
                             isDirectory = false,
                             nameMatches = nameMatches,
-                            contentMatches = contentMatches
+                            contentMatches = contentMatches,
+                            nameSnippets = nameSnippets,
+                            contentSnippets = contentSnippets
                         )
                     }
 
@@ -341,6 +366,119 @@ object ScanEngine {
             position = found + search.length
         }
         return count
+    }
+
+    private fun findStringSnippets(
+        value: String,
+        search: String,
+        maxSnippets: Int
+    ): List<String> {
+        if (search.isEmpty() || maxSnippets <= 0) return emptyList()
+        val snippets = mutableListOf<String>()
+        var position = 0
+        while (position <= value.length - search.length && snippets.size < maxSnippets) {
+            val found = value.indexOf(search, position, ignoreCase = true)
+            if (found < 0) break
+            val start = (found - 32).coerceAtLeast(0)
+            val end = (found + search.length + 32).coerceAtMost(value.length)
+            val prefix = if (start > 0) "…" else ""
+            val suffix = if (end < value.length) "…" else ""
+            snippets.add(prefix + value.substring(start, end) + suffix)
+            position = found + search.length
+        }
+        return snippets
+    }
+
+    private fun findMatches(file: File, pattern: ByteArray): ContentSearchResult? {
+        if (pattern.isEmpty()) return ContentSearchResult(0, emptyList())
+
+        return try {
+            val offsets = mutableListOf<Long>()
+            var count = 0
+            FileInputStream(file).use { input ->
+                val buffer = ByteArray(64 * 1024)
+                var carry = ByteArray(0)
+                var baseOffset = 0L
+
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+
+                    val combined = joinBytes(carry, buffer, read)
+                    val safeLimit = (combined.size - pattern.size + 1).coerceAtLeast(0)
+                    var cursor = 0
+                    while (true) {
+                        val found = indexOfBytes(combined, pattern, cursor)
+                        if (found < 0 || found >= safeLimit) break
+                        count += 1
+                        if (offsets.size < MAX_CONTENT_SNIPPETS) {
+                            offsets.add(baseOffset + found.toLong())
+                        }
+                        cursor = found + pattern.size
+                    }
+
+                    val consumed = maxOf(safeLimit, cursor).coerceAtMost(combined.size)
+                    carry = combined.copyOfRange(consumed, combined.size)
+                    baseOffset += consumed.toLong()
+                }
+
+                var cursor = 0
+                while (true) {
+                    val found = indexOfBytes(carry, pattern, cursor)
+                    if (found < 0) break
+                    count += 1
+                    if (offsets.size < MAX_CONTENT_SNIPPETS) {
+                        offsets.add(baseOffset + found.toLong())
+                    }
+                    cursor = found + pattern.size
+                }
+            }
+
+            val snippets = readContextSnippets(file, offsets, pattern.size)
+            ContentSearchResult(count = count, snippets = snippets)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun readContextSnippets(
+        file: File,
+        offsets: List<Long>,
+        matchLength: Int
+    ): List<String> {
+        if (offsets.isEmpty()) return emptyList()
+        return try {
+            RandomAccessFile(file, "r").use { random ->
+                val fileLength = random.length()
+                offsets.mapNotNull { offset ->
+                    val start = (offset - CONTENT_CONTEXT_BYTES).coerceAtLeast(0L)
+                    val end = (offset + matchLength + CONTENT_CONTEXT_BYTES).coerceAtMost(fileLength)
+                    val length = (end - start).toInt()
+                    if (length <= 0) {
+                        null
+                    } else {
+                        val bytes = ByteArray(length)
+                        random.seek(start)
+                        random.readFully(bytes)
+                        val decoded = String(bytes, StandardCharsets.UTF_8)
+                        val safeText = decoded.map { character ->
+                            if (character == '\\n' || character == '\\r' || character == '\\t') {
+                                ' '
+                            } else if (character.isISOControl()) {
+                                '·'
+                            } else {
+                                character
+                            }
+                        }.joinToString("")
+                        val prefix = if (start > 0) "…" else ""
+                        val suffix = if (end < fileLength) "…" else ""
+                        prefix + safeText + suffix
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     private fun countMatches(file: File, pattern: ByteArray): Int? {
