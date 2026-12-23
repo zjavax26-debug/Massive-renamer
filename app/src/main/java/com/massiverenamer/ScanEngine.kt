@@ -21,6 +21,16 @@ data class ScanOptions(
 
 data class RenameAction(val source: File, val newName: String)
 
+data class MatchEntry(
+    val file: File,
+    val isDirectory: Boolean,
+    val nameMatches: Int,
+    val contentMatches: Int
+) {
+    val totalMatches: Int
+        get() = nameMatches + contentMatches
+}
+
 data class ContentAction(
     val file: File,
     val matches: Int,
@@ -34,6 +44,7 @@ data class ScanResult(
     val fileRenames: List<RenameAction>,
     val folderRenames: List<RenameAction>,
     val contentActions: List<ContentAction>,
+    val matches: List<MatchEntry>,
     val totalContentMatches: Int,
     val skippedBinary: Int,
     val errors: List<String>
@@ -66,6 +77,7 @@ object ScanEngine {
         val fileRenames = mutableListOf<RenameAction>()
         val folderRenames = mutableListOf<RenameAction>()
         val contentActions = mutableListOf<ContentAction>()
+        val matchesByPath = linkedMapOf<String, MatchEntry>()
         val errors = mutableListOf<String>()
         val pending = ArrayDeque<File>()
         pending.add(options.root)
@@ -95,23 +107,50 @@ object ScanEngine {
                 }
 
                 if (child.isDirectory) {
-                    if (options.renameFolders && child.name.contains(options.search, ignoreCase = true)) {
-                        val newName = child.name.replace(options.search, options.replacement, ignoreCase = true)
+                    val nameMatches = if (options.renameFolders) {
+                        countStringMatches(child.name, options.search)
+                    } else {
+                        0
+                    }
+
+                    if (nameMatches > 0) {
+                        val newName = child.name.replace(
+                            options.search,
+                            options.replacement,
+                            ignoreCase = true
+                        )
                         if (isValidName(newName) && newName != child.name) {
                             folderRenames.add(RenameAction(child, newName))
                         }
+                        matchesByPath[child.absolutePath] = MatchEntry(
+                            file = child,
+                            isDirectory = true,
+                            nameMatches = nameMatches,
+                            contentMatches = 0
+                        )
                     }
                     pending.add(child)
                 } else if (child.isFile) {
                     filesSeen += 1
 
-                    if (options.renameFiles && child.name.contains(options.search, ignoreCase = true)) {
-                        val newName = child.name.replace(options.search, options.replacement, ignoreCase = true)
+                    val nameMatches = if (options.renameFiles) {
+                        countStringMatches(child.name, options.search)
+                    } else {
+                        0
+                    }
+
+                    if (nameMatches > 0) {
+                        val newName = child.name.replace(
+                            options.search,
+                            options.replacement,
+                            ignoreCase = true
+                        )
                         if (isValidName(newName) && newName != child.name) {
                             fileRenames.add(RenameAction(child, newName))
                         }
                     }
 
+                    var contentMatches = 0
                     if (options.replaceContents) {
                         val extension = child.extension.lowercase(Locale.ROOT)
                         if (options.ignoreBinaries && ignoredExtensions.contains(extension)) {
@@ -121,6 +160,7 @@ object ScanEngine {
                             if (count == null) {
                                 addError(errors, "No se pudo leer: " + child.absolutePath)
                             } else if (count > 0) {
+                                contentMatches = count
                                 contentActions.add(
                                     ContentAction(
                                         file = child,
@@ -132,6 +172,15 @@ object ScanEngine {
                                 totalMatches += count
                             }
                         }
+                    }
+
+                    if (nameMatches > 0 || contentMatches > 0) {
+                        matchesByPath[child.absolutePath] = MatchEntry(
+                            file = child,
+                            isDirectory = false,
+                            nameMatches = nameMatches,
+                            contentMatches = contentMatches
+                        )
                     }
 
                     if (filesSeen % 150 == 0) {
@@ -148,6 +197,7 @@ object ScanEngine {
             fileRenames = fileRenames,
             folderRenames = folderRenames,
             contentActions = contentActions,
+            matches = matchesByPath.values.sortedBy { it.file.absolutePath.lowercase(Locale.ROOT) },
             totalContentMatches = totalMatches,
             skippedBinary = skippedByExtension,
             errors = errors
@@ -278,6 +328,19 @@ object ScanEngine {
         if (errors.size < 20) {
             errors.add(message)
         }
+    }
+
+    private fun countStringMatches(value: String, search: String): Int {
+        if (search.isEmpty()) return 0
+        var count = 0
+        var position = 0
+        while (position <= value.length - search.length) {
+            val found = value.indexOf(search, position, ignoreCase = true)
+            if (found < 0) break
+            count += 1
+            position = found + search.length
+        }
+        return count
     }
 
     private fun countMatches(file: File, pattern: ByteArray): Int? {
