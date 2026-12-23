@@ -129,14 +129,9 @@ object ScanEngine {
                     }
 
                     if (nameMatches > 0) {
-                        val newName = child.name.replace(
-                            options.search,
-                            options.replacement,
-                            ignoreCase = true
-                        )
-                        if (isValidName(newName) && newName != child.name) {
-                            folderRenames.add(RenameAction(child, newName))
-                        }
+                        // Guardamos el candidato, no el nombre final: el texto de
+                        // reemplazo puede cambiar después del análisis.
+                        folderRenames.add(RenameAction(child, child.name))
                         matchesByPath[child.absolutePath] = MatchEntry(
                             file = child,
                             isDirectory = true,
@@ -161,14 +156,9 @@ object ScanEngine {
                     }
 
                     if (nameMatches > 0) {
-                        val newName = child.name.replace(
-                            options.search,
-                            options.replacement,
-                            ignoreCase = true
-                        )
-                        if (isValidName(newName) && newName != child.name) {
-                            fileRenames.add(RenameAction(child, newName))
-                        }
+                        // El nombre definitivo se calcula al aplicar, usando
+                        // el texto de reemplazo actual.
+                        fileRenames.add(RenameAction(child, child.name))
                     }
 
                     var contentMatches = 0
@@ -271,7 +261,10 @@ object ScanEngine {
         }
 
         for (action in result.fileRenames) {
-            if (rename(action)) {
+            val newName = action.source.name.replace(search, replacement, ignoreCase = true)
+            if (newName == action.source.name) {
+                // El texto nuevo puede dejar el nombre exactamente igual.
+            } else if (rename(RenameAction(action.source, newName))) {
                 filesRenamed += 1
             } else {
                 skipped += 1
@@ -286,7 +279,10 @@ object ScanEngine {
         }
 
         for (action in deepestFirst) {
-            if (rename(action)) {
+            val newName = action.source.name.replace(search, replacement, ignoreCase = true)
+            if (newName == action.source.name) {
+                // El texto nuevo puede dejar el nombre exactamente igual.
+            } else if (rename(RenameAction(action.source, newName))) {
                 foldersRenamed += 1
             } else {
                 skipped += 1
