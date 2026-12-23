@@ -60,6 +60,9 @@ class MainActivity : Activity() {
 
         matchAdapter = MatchListAdapter(this)
         matchesList.adapter = matchAdapter
+        matchesList.setOnItemClickListener { _, _, position, _ ->
+            matchAdapter.toggleExpanded(position)
+        }
         matchesList.setOnTouchListener { view, _ ->
             view.parent?.requestDisallowInterceptTouchEvent(true)
             false
@@ -195,21 +198,6 @@ class MainActivity : Activity() {
             return null
         }
 
-        if (replaceContents) {
-            val searchCharacters = search.codePointCount(0, search.length)
-            val replacementCharacters = replacement.codePointCount(0, replacement.length)
-            val searchBytes = search.toByteArray(Charsets.UTF_8).size
-            val replacementBytes = replacement.toByteArray(Charsets.UTF_8).size
-
-            if (searchCharacters != replacementCharacters || searchBytes != replacementBytes) {
-                if (showErrors) {
-                    replacementText.error =
-                        "El reemplazo debe tener el mismo número de caracteres y bytes UTF-8 que la búsqueda."
-                }
-                return null
-            }
-        }
-
         if (!selectedRoot.isDirectory) {
             if (showErrors) {
                 Toast.makeText(this, "La carpeta seleccionada ya no está disponible.", Toast.LENGTH_LONG).show()
@@ -335,6 +323,10 @@ class MainActivity : Activity() {
             return
         }
 
+        if (!validateReplacementForApply(currentOptions)) {
+            return
+        }
+
         val planned = result.fileRenames.size +
             result.folderRenames.size +
             result.contentActions.size
@@ -351,6 +343,30 @@ class MainActivity : Activity() {
                 applyChanges(result, currentOptions)
             }
             .show()
+    }
+
+    private fun validateReplacementForApply(options: ScanOptions): Boolean {
+        if (!options.replaceContents) return true
+
+        val search = options.search
+        val replacement = options.replacement
+        val searchCharacters = search.codePointCount(0, search.length)
+        val replacementCharacters = replacement.codePointCount(0, replacement.length)
+        val searchBytes = search.toByteArray(Charsets.UTF_8).size
+        val replacementBytes = replacement.toByteArray(Charsets.UTF_8).size
+
+        if (searchCharacters != replacementCharacters || searchBytes != replacementBytes) {
+            replacementText.error =
+                "Para aplicar el reemplazo, introduce el mismo número de caracteres y bytes UTF-8 que la búsqueda."
+            replacementText.requestFocus()
+            Toast.makeText(
+                this,
+                "Puedes analizar con el campo vacío, pero debes completar un reemplazo de igual longitud antes de aplicar.",
+                Toast.LENGTH_LONG
+            ).show()
+            return false
+        }
+        return true
     }
 
     private fun sameScanParameters(current: ScanOptions, scanned: ScanOptions): Boolean {
