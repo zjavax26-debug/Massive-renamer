@@ -6,12 +6,15 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.os.Environment
 import android.provider.Settings
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ListView
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
@@ -36,11 +39,17 @@ class MainActivity : Activity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var summaryText: TextView
     private lateinit var logText: TextView
+    private lateinit var matchesCountText: TextView
+    private lateinit var matchesEmptyText: TextView
+    private lateinit var quickFilterText: EditText
+    private lateinit var matchesList: ListView
+    private lateinit var matchAdapter: MatchListAdapter
 
     private var selectedRoot = File("/storage/emulated/0")
     private var currentScan: ScanResult? = null
     private var scannedOptions: ScanOptions? = null
     private var busy = false
+    private var allMatches: List<MatchEntry> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +57,21 @@ class MainActivity : Activity() {
 
         bindViews()
         folderText.text = selectedRoot.absolutePath
+
+        matchAdapter = MatchListAdapter(this)
+        matchesList.adapter = matchAdapter
+        matchesList.setOnTouchListener { view, _ ->
+            view.parent?.requestDisallowInterceptTouchEvent(true)
+            false
+        }
+        quickFilterText.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                filterMatchList()
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        updateMatchList(emptyList())
 
         permissionButton.setOnClickListener { requestAllFilesAccess() }
         chooseFolderButton.setOnClickListener { openFolderPicker() }
@@ -83,6 +107,10 @@ class MainActivity : Activity() {
         progressBar = findViewById(R.id.progressBar)
         summaryText = findViewById(R.id.summaryText)
         logText = findViewById(R.id.logText)
+        matchesCountText = findViewById(R.id.matchesCountText)
+        matchesEmptyText = findViewById(R.id.matchesEmptyText)
+        quickFilterText = findViewById(R.id.quickFilterText)
+        matchesList = findViewById(R.id.matchesList)
     }
 
     private fun hasAllFilesAccess(): Boolean {
@@ -131,6 +159,8 @@ class MainActivity : Activity() {
             applyButton.isEnabled = false
             summaryText.text = "Carpeta seleccionada. Analiza para ver los cambios."
             logText.text = ""
+            quickFilterText.text.clear()
+            updateMatchList(emptyList())
         }
     }
 
@@ -210,6 +240,8 @@ class MainActivity : Activity() {
         scannedOptions = null
         applyButton.isEnabled = false
         logText.text = ""
+        quickFilterText.text.clear()
+        updateMatchList(emptyList())
         summaryText.text = "Analizando la carpeta y sus subcarpetas..."
         setBusy(true)
 
@@ -236,6 +268,7 @@ class MainActivity : Activity() {
         summary.append("\nNombres de carpetas: ").append(result.folderRenames.size)
         summary.append("\nArchivos con contenido coincidente: ").append(result.contentActions.size)
         summary.append("\nCoincidencias dentro del contenido: ").append(result.totalContentMatches)
+        summary.append("\nElementos con coincidencias: ").append(result.matches.size)
         summary.append("\nArchivos omitidos por extensión: ").append(result.skippedBinary)
 
         if (result.errors.isNotEmpty()) {
@@ -244,12 +277,50 @@ class MainActivity : Activity() {
 
         summaryText.text = summary.toString()
         logText.text = result.errors.joinToString("\n")
+        updateMatchList(result.matches)
 
         applyButton.isEnabled = planned > 0 && hasAllFilesAccess()
         if (planned == 0) {
             summaryText.append("\n\nNo se encontraron cambios que aplicar.")
         } else {
             summaryText.append("\n\nRevisa el resultado antes de aplicar.")
+        }
+    }
+
+    private fun updateMatchList(matches: List<MatchEntry>) {
+        allMatches = matches
+        filterMatchList()
+    }
+
+    private fun filterMatchList() {
+        val query = quickFilterText.text.toString().trim()
+        val filtered = if (query.isEmpty()) {
+            allMatches
+        } else {
+            allMatches.filter { entry ->
+                entry.file.name.contains(query, ignoreCase = true) ||
+                    entry.file.absolutePath.contains(query, ignoreCase = true)
+            }
+        }
+
+        matchAdapter.submitList(filtered)
+        matchesCountText.text = if (query.isEmpty()) {
+            "Elementos encontrados: " + allMatches.size
+        } else {
+            "Mostrando " + filtered.size + " de " + allMatches.size + " elementos"
+        }
+
+        if (filtered.isEmpty()) {
+            matchesList.visibility = View.GONE
+            matchesEmptyText.visibility = View.VISIBLE
+            matchesEmptyText.text = if (allMatches.isEmpty()) {
+                "No se encontraron archivos ni carpetas con coincidencias."
+            } else {
+                "No hay resultados para este filtro."
+            }
+        } else {
+            matchesList.visibility = View.VISIBLE
+            matchesEmptyText.visibility = View.GONE
         }
     }
 
