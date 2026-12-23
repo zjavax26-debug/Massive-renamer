@@ -323,7 +323,7 @@ class MainActivity : Activity() {
             return
         }
 
-        if (!validateReplacementForApply(currentOptions)) {
+        if (!validateReplacementForApply(currentOptions, result)) {
             return
         }
 
@@ -345,8 +345,8 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun validateReplacementForApply(options: ScanOptions): Boolean {
-        if (!options.replaceContents) return true
+    private fun validateReplacementForApply(options: ScanOptions, result: ScanResult): Boolean {
+        if (!options.replaceContents || result.contentActions.isEmpty()) return true
 
         val search = options.search
         val replacement = options.replacement
